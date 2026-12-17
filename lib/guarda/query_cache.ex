@@ -2,7 +2,9 @@ defmodule Guarda.QueryCache do
   @moduledoc """
   ETS-based query result cache with configurable TTL and LRU eviction.
 
-  Cache key is a hash of `{provider_type, query, params}`.
+  Cache key is a SHA-256 hash of `{provider_type, config, query, params}`.
+  The provider config is part of the key so that the same query sent to a
+  different source, or with different credentials, never reuses a result.
   Automatically evicts expired entries and enforces a maximum cache size.
   """
   use GenServer
@@ -24,8 +26,8 @@ defmodule Guarda.QueryCache do
 
   Returns `{:ok, result}` on cache hit, `:miss` on cache miss or expired entry.
   """
-  def get(provider, query, params \\ []) do
-    key = cache_key(provider, query, params)
+  def get(provider, config, query, params) do
+    key = cache_key(provider, config, query, params)
 
     try do
       case :ets.lookup(@table_name, key) do
@@ -52,9 +54,9 @@ defmodule Guarda.QueryCache do
   ## Options
     * `:ttl_ms` - Time-to-live in milliseconds (default: 60000)
   """
-  def put(provider, query, params, result, opts \\ []) do
+  def put(provider, config, query, params, result, opts \\ []) do
     ttl_ms = Keyword.get(opts, :ttl_ms, @default_ttl_ms)
-    key = cache_key(provider, query, params)
+    key = cache_key(provider, config, query, params)
 
     entry = %{
       result: result,
@@ -153,8 +155,16 @@ defmodule Guarda.QueryCache do
 
   # --- Private Helpers ---
 
-  defp cache_key(provider, query, params) do
-    :erlang.phash2({provider, query, params})
+  # SHA-256 instead of :erlang.phash2/1: phash2 has only 2^27 values and the
+  # table keeps no copy of the original key, so a collision would return
+  # another query's result. Hashing also keeps credentials from the config
+  # out of this public ETS table. :deterministic makes equal maps encode
+  # to the same binary.
+  defp cache_key(provider, config, query, params) do
+    :crypto.hash(
+      :sha256,
+      :erlang.term_to_binary({provider, config, query, params}, [:deterministic])
+    )
   end
 
   defp maybe_evict do
