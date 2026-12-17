@@ -48,7 +48,7 @@ defmodule GuardaWeb.QueryController do
       query_params = Map.get(params, "params", [])
 
       if use_cache do
-        case Guarda.QueryCache.get(provider_type, query, query_params) do
+        case Guarda.QueryCache.get(provider_type, config, query, query_params) do
           {:ok, cached_result} ->
             conn
             |> put_resp_header("x-cache", "HIT")
@@ -156,7 +156,7 @@ defmodule GuardaWeb.QueryController do
     case do_execute(conn, provider_module, provider_type, config, query, params) do
       {:ok, data} ->
         # Cache the successful result
-        Guarda.QueryCache.put(provider_type, query, params, data)
+        Guarda.QueryCache.put(provider_type, config, query, params, data)
 
         conn
         |> put_resp_header("x-cache", "MISS")
