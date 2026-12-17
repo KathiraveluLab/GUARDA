@@ -64,6 +64,64 @@ defmodule GuardaWeb.QueryControllerCacheTest do
 
   defp source_hits(counter), do: :counters.get(counter, 1)
 
+  describe "caching of successful queries" do
+    test "a repeated identical query is served from cache without contacting the source",
+         ctx do
+      body = http_query(%{"base_url" => ctx.base_url <> "/a"})
+
+      first = run_query(ctx.api_key, body)
+      assert get_resp_header(first, "x-cache") == ["MISS"]
+      assert json_response(first, 200)["cached"] == false
+
+      second = run_query(ctx.api_key, body)
+      assert get_resp_header(second, "x-cache") == ["HIT"]
+      assert json_response(second, 200)["cached"] == true
+      assert json_response(second, 200)["data"] == json_response(first, 200)["data"]
+
+      assert source_hits(ctx.counter) == 1
+    end
+
+    test "\"cache\": false always contacts the source and stores nothing", ctx do
+      body = http_query(%{"base_url" => ctx.base_url <> "/a"}, %{"cache" => false})
+
+      first = run_query(ctx.api_key, body)
+      second = run_query(ctx.api_key, body)
+
+      for conn <- [first, second] do
+        assert json_response(conn, 200)["data"]["data"] == "rows from source A"
+        assert get_resp_header(conn, "x-cache") == []
+      end
+
+      assert source_hits(ctx.counter) == 2
+      assert Guarda.QueryCache.stats().entries == 0
+    end
+  end
+
+  describe "caching of failed queries" do
+    test "a query that fails is not cached", ctx do
+      # Nothing listens on port 1, so the Postgres provider returns an error.
+      # The short queue settings make the pool give up quickly.
+      body = %{
+        "provider" => "postgres",
+        "config" => %{
+          "hostname" => "127.0.0.1",
+          "port" => 1,
+          "database" => "none",
+          "queue_target" => 10,
+          "queue_interval" => 10
+        },
+        "query" => "SELECT 1"
+      }
+
+      first = run_query(ctx.api_key, body)
+      assert json_response(first, 422)["status"] == "error"
+      assert Guarda.QueryCache.stats().entries == 0
+
+      second = run_query(ctx.api_key, body)
+      assert json_response(second, 422)["status"] == "error"
+    end
+  end
+
   describe "cache isolation between sources" do
     test "the same query against a different source is not served from cache", ctx do
       first = run_query(ctx.api_key, http_query(%{"base_url" => ctx.base_url <> "/a"}))
