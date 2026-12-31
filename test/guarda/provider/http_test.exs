@@ -27,5 +27,14 @@ defmodule Guarda.Provider.HttpTest do
       assert log =~ "http://localhost:8080"
       refute log =~ "secret-token"
     end
+
+    test "returns an error when a base url is missing" do
+      assert {:error, :missing_base_url} = Http.init_provider(%{})
+      assert {:error, :missing_base_url} = Http.init_provider(%{base_url: ""})
+    end
+
+    test "the provider does not start without base url" do
+      assert {:error, :missing_base_url} = Guarda.ProviderSupervisor.start_provider(Http, %{})
+    end
   end
 end
