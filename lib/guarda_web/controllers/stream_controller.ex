@@ -18,16 +18,15 @@ defmodule GuardaWeb.StreamController do
     with {:ok, provider_type} <- validate_provider(params),
          {:ok, config} <- validate_config(params),
          {:ok, query} <- validate_query(params),
+         {:ok, batch_size} <- validate_batch_size(params),
          {:ok, module} <- resolve_module(provider_type) do
-      stream_results(conn, module, provider_type, config, query, params)
+      stream_results(conn, module, provider_type, config, query, batch_size, params)
     else
       {:error, msg} -> conn |> put_status(:bad_request) |> json(%{error: msg})
     end
   end
 
-  defp stream_results(conn, module, provider_type, config, query, params) do
-    batch_size = Map.get(params, "batch_size", "100") |> to_integer()
-
+  defp stream_results(conn, module, provider_type, config, query, batch_size, params) do
     user = conn.assigns[:current_user]
 
     case Guarda.ProviderSupervisor.start_provider(module, config) do
@@ -120,6 +119,14 @@ defmodule GuardaWeb.StreamController do
 
   defp resolve_module(type), do: {:ok, Map.get(@allowed_providers, type)}
 
-  defp to_integer(v) when is_integer(v), do: v
-  defp to_integer(v) when is_binary(v), do: String.to_integer(v)
+  defp validate_batch_size(%{"batch_size" => size}) when is_integer(size) and size > 0, do: {:ok,size}
+  defp validate_batch_size(%{"batch_size" => size}) when is_binary(size) do
+    case Integer.parse(size) do
+      {number , ""} when number > 0 -> {:ok , number}
+      _ -> {:error , "'batch_size' must be a positive whole number"}
+    end
+  end
+
+  defp validate_batch_size(%{"batch_size" => _}), do: {:error , "'batch_size' must be a positive whole number"}
+  defp validate_batch_size(_), do: {:ok , 100}
 end
