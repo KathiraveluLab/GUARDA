@@ -64,7 +64,10 @@ defmodule Guarda.Provider.Mongo do
     url = Map.get(config, :url, "mongodb://localhost:27017/#{database}")
     pool_size = Map.get(config, :pool_size, @default_pool_size)
 
-    Logger.info("Initializing MongoDB Provider actor for URL: #{url}")
+    uri = URI.parse("#{url}");
+    host = "#{uri.host}:#{uri.port}"
+
+    Logger.info("Initializing MongoDB Provider actor for: #{host}")
 
     # Use the returned pid directly instead of a hardcoded global name.
     # This prevents pool name conflicts when multiple Mongo providers are active.

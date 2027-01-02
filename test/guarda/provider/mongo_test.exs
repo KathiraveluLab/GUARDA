@@ -2,6 +2,7 @@ defmodule Guarda.Provider.MongoTest do
   use ExUnit.Case, async: true
 
   import Guarda.Provider.Mongo, only: [find_args: 2]
+  import ExUnit.CaptureLog
 
   @filter %{"species" => "cow"}
 
@@ -27,5 +28,60 @@ defmodule Guarda.Provider.MongoTest do
 
   test "keys are case-sensitive and unknown keys are ignored" do
     assert find_args(%{"Collection" => "animals", "skip" => 1}, %{}) == {"records", %{}, 1000}
+  end
+
+  setup do
+    previous_level = Logger.level()
+    Logger.configure(level: :info)
+    on_exit(fn -> Logger.configure(level: previous_level) end)
+    :ok
+  end
+
+  test "does not log the password in the url" do
+    log =
+      capture_log(fn ->
+        {:ok, pid} =
+          Guarda.ProviderSupervisor.start_provider(Guarda.Provider.Mongo, %{
+            url: "mongodb://myuser:SECRET123@localhost:27999/testdb"
+          })
+
+        Guarda.ProviderSupervisor.stop_provider(pid)
+      end)
+
+    assert log =~ "Initializing MongoDB Provider actor for: localhost:27999"
+    refute log =~ "SECRET123"
+
+    log =
+      capture_log(fn ->
+        {:ok, pid} =
+          Guarda.ProviderSupervisor.start_provider(Guarda.Provider.Mongo, %{
+            url: "mongodb://localhost:27999/testdb"
+          })
+
+        Guarda.ProviderSupervisor.stop_provider(pid)
+      end)
+
+    assert log =~ "Initializing MongoDB Provider actor for: localhost:27999"
+
+    log =
+      capture_log(fn ->
+        {:ok, pid} = Guarda.ProviderSupervisor.start_provider(Guarda.Provider.Mongo, %{})
+        Guarda.ProviderSupervisor.stop_provider(pid)
+      end)
+
+    assert log =~ "Initializing MongoDB Provider actor for: localhost:27017"
+
+    log =
+      capture_log(fn ->
+        {:ok, pid} =
+          Guarda.ProviderSupervisor.start_provider(Guarda.Provider.Mongo, %{
+            url: "mongodb://user:SECRET123@localhost:27998,localhost:27999/testdb"
+          })
+
+        Guarda.ProviderSupervisor.stop_provider(pid)
+      end)
+
+    assert log =~ "Initializing MongoDB Provider actor for: localhost:27998"
+    refute log =~ "SECRET123"
   end
 end
